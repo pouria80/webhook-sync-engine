@@ -1,0 +1,278 @@
+<div
+  hx-get="/partials/events?status={{ active_filter }}&q={{ search_query }}"
+  hx-trigger="every 3s"
+  hx-target="#events-panel"
+  hx-swap="innerHTML"
+  class="space-y-6"
+>
+  <!-- Live Pipeline Flow Bar -->
+  <section class="rounded-xl border border-slate-800/90 bg-slate-900/50 px-5 py-3.5">
+    <div class="flex flex-wrap items-center justify-between gap-4 text-xs">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <span class="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 font-medium text-slate-200">
+          1. Webhook Source
+        </span>
+        <span class="text-slate-500">→</span>
+        <span class="rounded-md border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 font-medium text-indigo-300">
+          2. SHA-256 Idempotency Gate
+        </span>
+        <span class="text-slate-500">→</span>
+        <span class="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-medium text-cyan-300">
+          3. SQLite Retry Queue
+        </span>
+        <span class="text-slate-500">→</span>
+        {% if simulate_failure %}
+          <span class="inline-flex items-center gap-1.5 rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 font-semibold text-rose-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-rose-400 animate-ping"></span>
+            4. Downstream Outage (Retrying)
+          </span>
+        {% else %}
+          <span class="inline-flex items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 font-medium text-emerald-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+            4. Telegram &amp; Google Sheets
+          </span>
+        {% endif %}
+      </div>
+
+      <div class="flex items-center gap-3">
+        <span class="rounded bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-cyan-300">
+          Avg Latency: {{ kpis.avg_latency_ms }}ms
+        </span>
+        <span class="text-[11px] text-slate-400">Delivery Rate</span>
+        <div class="h-2 w-24 overflow-hidden rounded-full bg-slate-800">
+          <div class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-cyan-400" style="width: {{ success_rate }}%"></div>
+        </div>
+        <span class="font-mono text-xs font-semibold text-emerald-300">{{ success_rate }}%</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- KPI & Business ROI Cards -->
+  <section class="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-5">
+    <div class="rounded-xl border border-slate-800/90 bg-slate-900/70 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total Events</p>
+      <p class="mt-1.5 text-2xl font-bold text-white">{{ kpis.total }}</p>
+      <p class="mt-1 text-[11px] text-slate-500">Ingested &amp; persisted</p>
+    </div>
+
+    <div class="rounded-xl border border-emerald-500/20 bg-emerald-950/15 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">Succeeded</p>
+      <p class="mt-1.5 text-2xl font-bold text-emerald-300">{{ kpis.succeeded }}</p>
+      <p class="mt-1 text-[11px] text-emerald-300/70">{{ kpis.auto_recovered }} auto-recovered</p>
+    </div>
+
+    <div class="rounded-xl border border-amber-500/20 bg-amber-950/15 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-amber-400">Retrying</p>
+      <p class="mt-1.5 text-2xl font-bold text-amber-300">{{ kpis.retrying }}</p>
+      <p class="mt-1 text-[11px] text-amber-300/70">5s → 15s → 45s backoff</p>
+    </div>
+
+    <div class="rounded-xl border border-rose-500/20 bg-rose-950/15 p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-rose-400">Dead-Letter</p>
+      <p class="mt-1.5 text-2xl font-bold text-rose-300">{{ kpis.dead_letter }}</p>
+      <p class="mt-1 text-[11px] text-rose-300/70">1-click replay ready</p>
+    </div>
+
+    <div class="col-span-2 rounded-xl border border-indigo-500/25 bg-indigo-950/20 p-4 sm:col-span-1">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">Duplicates Blocked</p>
+      <p class="mt-1.5 text-2xl font-bold text-indigo-200">{{ kpis.duplicates_blocked }}</p>
+      <p class="mt-1 text-[11px] text-indigo-300/70">Double-orders prevented</p>
+    </div>
+  </section>
+
+  <!-- Events Table Card -->
+  <section class="overflow-hidden rounded-xl border border-slate-800/90 bg-slate-900/60 shadow-2xl">
+    <div class="flex flex-col gap-3 border-b border-slate-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div class="flex flex-wrap items-center gap-1.5">
+        {% set filters = [
+          ("ALL", "All", kpis.total),
+          ("SUCCEEDED", "Succeeded", kpis.succeeded),
+          ("RETRYING", "Retrying", kpis.retrying),
+          ("DEAD_LETTER", "Dead-Letter", kpis.dead_letter)
+        ] %}
+        {% for f_val, f_label, f_cnt in filters %}
+          <button
+            hx-get="/partials/events?status={{ f_val }}"
+            hx-target="#events-panel"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition
+              {% if active_filter == f_val %}
+                bg-slate-800 text-white ring-1 ring-slate-700
+              {% else %}
+                text-slate-400 hover:bg-slate-800/50 hover:text-slate-200
+              {% endif %}"
+          >
+            <span>{{ f_label }}</span>
+            <span class="rounded bg-slate-950/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">{{ f_cnt }}</span>
+          </button>
+        {% endfor %}
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <input
+          type="search"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Search customer, source, ID..."
+          hx-get="/partials/events?status={{ active_filter }}"
+          hx-trigger="keyup changed delay:300ms, search"
+          hx-target="#events-panel"
+          hx-swap="innerHTML"
+          class="w-48 rounded-md border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:border-indigo-500 focus:outline-none sm:w-56"
+        />
+        <button
+          hx-post="/events/export-telegram"
+          hx-target="#inspector-modal"
+          hx-swap="innerHTML"
+          class="inline-flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+        >
+          ✈ Send CSV to Telegram
+        </button>
+      </div>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="min-w-full divide-y divide-slate-800/90 text-left text-sm">
+        <thead class="bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
+          <tr>
+            <th class="px-5 py-3 font-medium">Event</th>
+            <th class="px-4 py-3 font-medium">Source</th>
+            <th class="px-4 py-3 font-medium">Customer &amp; Amount</th>
+            <th class="px-4 py-3 font-medium">Targets</th>
+            <th class="px-4 py-3 font-medium">Status</th>
+            <th class="px-4 py-3 font-medium">Last Error</th>
+            <th class="px-5 py-3 text-right font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-800/70">
+          {% if events %}
+            {% for ev in events %}
+            <tr class="transition hover:bg-slate-800/35">
+              <td class="whitespace-nowrap px-5 py-3.5">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-semibold text-slate-200">#{{ ev.id }}</span>
+                  {% if ev.signature_verified %}
+                    <span class="rounded bg-cyan-500/10 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300 ring-1 ring-cyan-500/25" title="HMAC-SHA256 Verified">
+                      HMAC ✓
+                    </span>
+                  {% endif %}
+                  {% if ev.duplicate_count and ev.duplicate_count > 0 %}
+                    <span class="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300 ring-1 ring-indigo-500/30">
+                      {{ ev.duplicate_count }}x dup blocked
+                    </span>
+                  {% endif %}
+                </div>
+                <div class="mt-0.5 max-w-[130px] truncate font-mono text-[11px] text-slate-500" title="{{ ev.idempotency_key }}">
+                  {{ ev.idempotency_key }}
+                </div>
+              </td>
+
+              <td class="whitespace-nowrap px-4 py-3.5">
+                {% if ev.source == "shopify" %}
+                  <span class="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/20">
+                    <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>shopify
+                  </span>
+                {% elif ev.source == "woocommerce" %}
+                  <span class="inline-flex items-center gap-1.5 rounded-md bg-purple-500/10 px-2 py-0.5 text-xs font-medium text-purple-300 ring-1 ring-purple-500/20">
+                    <span class="h-1.5 w-1.5 rounded-full bg-purple-400"></span>woocommerce
+                  </span>
+                {% elif ev.source == "stripe" %}
+                  <span class="inline-flex items-center gap-1.5 rounded-md bg-indigo-500/10 px-2 py-0.5 text-xs font-medium text-indigo-300 ring-1 ring-indigo-500/20">
+                    <span class="h-1.5 w-1.5 rounded-full bg-indigo-400"></span>stripe
+                  </span>
+                {% else %}
+                  <span class="inline-flex items-center gap-1.5 rounded-md bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-300 ring-1 ring-sky-500/20">
+                    <span class="h-1.5 w-1.5 rounded-full bg-sky-400"></span>{{ ev.source }}
+                  </span>
+                {% endif %}
+              </td>
+
+              <td class="whitespace-nowrap px-4 py-3.5">
+                <div class="text-xs font-medium text-slate-200">{{ ev.customer_name }}</div>
+                <div class="font-mono text-[11px] text-slate-400">${{ ev.amount }} {{ ev.currency }}</div>
+              </td>
+
+              <td class="whitespace-nowrap px-4 py-3.5">
+                <div class="flex items-center gap-1.5 text-[11px] font-medium">
+                  {% set tg_status = ev.target_statuses.get("telegram") %}
+                  {% if tg_status == "SUCCEEDED" %}
+                    <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300 ring-1 ring-emerald-500/25">TG ✓</span>
+                  {% elif tg_status == "FAILED" %}
+                    <span class="rounded bg-rose-500/10 px-1.5 py-0.5 text-rose-300 ring-1 ring-rose-500/25">TG ✗</span>
+                  {% else %}
+                    <span class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">TG ·</span>
+                  {% endif %}
+
+                  {% set gs_status = ev.target_statuses.get("google_sheets") %}
+                  {% if gs_status == "SUCCEEDED" %}
+                    <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-300 ring-1 ring-emerald-500/25">Sheets ✓</span>
+                  {% elif gs_status == "FAILED" %}
+                    <span class="rounded bg-rose-500/10 px-1.5 py-0.5 text-rose-300 ring-1 ring-rose-500/25">Sheets ✗</span>
+                  {% else %}
+                    <span class="rounded bg-slate-800 px-1.5 py-0.5 text-slate-400">Sheets ·</span>
+                  {% endif %}
+                </div>
+              </td>
+
+              <td class="whitespace-nowrap px-4 py-3.5">
+                <div class="flex items-center gap-2">
+                  {% if ev.status == "SUCCEEDED" %}
+                    <span class="inline-flex rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-500/30">
+                      SUCCEEDED
+                    </span>
+                  {% elif ev.status == "RETRYING" %}
+                    <span class="inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300 ring-1 ring-inset ring-amber-500/30">
+                      RETRYING
+                    </span>
+                  {% elif ev.status == "DEAD_LETTER" %}
+                    <span class="inline-flex rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-300 ring-1 ring-inset ring-rose-500/30">
+                      DEAD_LETTER
+                    </span>
+                  {% else %}
+                    <span class="inline-flex rounded-full bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-300 ring-1 ring-inset ring-sky-500/30">
+                      {{ ev.status }}
+                    </span>
+                  {% endif %}
+                  <span class="font-mono text-[11px] text-slate-500">{{ ev.retry_count }}/{{ ev.max_retries }}</span>
+                </div>
+              </td>
+
+              <td class="max-w-[190px] truncate px-4 py-3.5 text-xs text-rose-300/90" title="{{ ev.last_error or '' }}">
+                {{ ev.last_error or "—" }}
+              </td>
+
+              <td class="whitespace-nowrap px-5 py-3.5 text-right">
+                <div class="inline-flex items-center gap-2">
+                  <button
+                    hx-get="/events/{{ ev.id }}/inspect"
+                    hx-target="#inspector-modal"
+                    hx-swap="innerHTML"
+                    class="rounded-md border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+                  >
+                    Inspect
+                  </button>
+                  {% if ev.status in ["DEAD_LETTER", "RETRYING"] %}
+                    <button
+                      hx-post="/events/{{ ev.id }}/replay"
+                      hx-target="#events-panel"
+                      hx-swap="innerHTML"
+                      class="rounded-md border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-1 text-xs font-semibold text-indigo-300 transition hover:bg-indigo-500/30"
+                    >
+                      Replay
+                    </button>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            <tr>
+              <td colspan="7" class="px-5 py-10 text-center text-sm text-slate-500">
+                No webhook events match this filter. Click <span class="font-semibold text-slate-300">+ Shopify Order</span> to test.
+              </td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>

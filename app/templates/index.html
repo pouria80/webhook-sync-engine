@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>webhook-sync-engine · Live Ops Workbench</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body class="min-h-screen bg-[#070b14] text-slate-100 antialiased selection:bg-indigo-500/30">
+  <div class="mx-auto grid min-h-screen max-w-[1440px] lg:grid-cols-[270px_1fr]">
+    <!-- Left Sidebar -->
+    <aside class="flex flex-col justify-between border-b border-slate-800/80 bg-[#0b1120]/90 p-5 lg:border-b-0 lg:border-r">
+      <div class="space-y-6">
+        <!-- Brand -->
+        <div>
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-cyan-500 text-sm font-black text-white shadow-lg shadow-indigo-500/25">
+              W
+            </div>
+            <div>
+              <h1 class="text-sm font-bold tracking-tight text-white">webhook-sync-engine</h1>
+              <p class="text-[11px] text-slate-400">Self-Hosted Ops Workbench</p>
+            </div>
+          </div>
+
+          <div class="mt-4 space-y-2">
+            <div class="flex items-center justify-between rounded-lg border border-emerald-500/20 bg-emerald-500/5 px-3 py-2">
+              <div class="flex items-center gap-2">
+                <span class="h-2 w-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.9)]"></span>
+                <span class="text-xs font-medium text-emerald-300">Worker Online</span>
+              </div>
+              <span class="font-mono text-[10px] text-slate-400">2s poll</span>
+            </div>
+
+            <div class="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-2">
+              <span class="text-xs text-slate-400">Telegram Bot</span>
+              {% if telegram_live %}
+                <span class="rounded bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300 ring-1 ring-sky-500/30">Live ✓</span>
+              {% else %}
+                <span class="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-400">Dry-Run</span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <!-- ROI Comparison Card -->
+        <div class="rounded-xl border border-slate-800/90 bg-slate-900/60 p-4">
+          <p class="text-[10px] font-semibold uppercase tracking-wider text-indigo-400">Zero-Budget Stack</p>
+          <div class="mt-2 flex items-baseline justify-between">
+            <span class="text-2xl font-extrabold text-white">$0<span class="text-xs font-normal text-slate-400">/mo</span></span>
+            <span class="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">vs $50–$200 Zapier</span>
+          </div>
+          <ul class="mt-3 space-y-1.5 text-[11px] text-slate-400">
+            <li class="flex items-center gap-2"><span class="text-emerald-400">✓</span> FastAPI + SQLite (WAL)</li>
+            <li class="flex items-center gap-2"><span class="text-emerald-400">✓</span> SHA-256 Idempotency</li>
+            <li class="flex items-center gap-2"><span class="text-emerald-400">✓</span> Per-Target Retry Queue</li>
+          </ul>
+        </div>
+
+        <!-- Quick cURL Integration Card -->
+        <div class="rounded-xl border border-slate-800/90 bg-slate-900/60 p-4">
+          <div class="flex items-center justify-between">
+            <p class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Quick Ingest cURL</p>
+            <button
+              type="button"
+              onclick="navigator.clipboard.writeText(document.getElementById('curl-snippet').innerText); this.innerText='Copied!'; setTimeout(()=>this.innerText='Copy', 1500);"
+              class="rounded border border-slate-700 bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-slate-700"
+            >
+              Copy
+            </button>
+          </div>
+          <pre id="curl-snippet" class="mt-2.5 overflow-x-auto rounded-lg bg-slate-950 p-2.5 font-mono text-[10px] leading-relaxed text-cyan-200/90">curl -X POST http://localhost:8000/webhooks/ingest \
+  -H "X-API-Key: change-me-super-secret" \
+  -H "Content-Type: application/json" \
+  -d '{"source":"shopify","event_id":"ord-901","data":{"customer_name":"Sara","amount":"89.00"}}'</pre>
+        </div>
+      </div>
+
+      <div class="mt-6 hidden border-t border-slate-800/80 pt-4 text-[11px] text-slate-500 lg:block">
+        Dockerized · No Celery · No Redis
+      </div>
+    </aside>
+
+    <!-- Main Workbench -->
+    <div class="flex flex-col">
+      <!-- Top Action Bar -->
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 bg-[#0b1120]/50 px-6 py-4 backdrop-blur">
+        <div>
+          <h2 class="text-base font-semibold text-white">Live Ops &amp; Delivery Queue</h2>
+          <p class="text-xs text-slate-400">Real-time webhook ingestion, deduplication, and dead-letter recovery</p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="outage-toggle-btn"
+            hx-post="/demo/toggle-failure"
+            hx-target="#outage-toggle-btn"
+            hx-swap="outerHTML"
+            class="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition
+              {% if simulate_failure %}
+                border-rose-500/60 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25
+              {% else %}
+                border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800
+              {% endif %}"
+          >
+            <span class="h-2 w-2 rounded-full {% if simulate_failure %}bg-rose-400 animate-pulse{% else %}bg-slate-500{% endif %}"></span>
+            Simulate Outage: {{ "ON" if simulate_failure else "OFF" }}
+          </button>
+
+          <button
+            hx-post="/events/replay-all"
+            hx-target="#events-panel"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+          >
+            ↻ Replay All Failed
+          </button>
+
+          <button
+            hx-post="/demo/trigger?scenario=duplicate"
+            hx-target="#events-panel"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/20"
+          >
+            ⚡ Test Duplicate
+          </button>
+
+          <button
+            hx-post="/demo/trigger?scenario=stripe"
+            hx-target="#events-panel"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+          >
+            + Stripe
+          </button>
+
+          <button
+            hx-post="/reports/telegram"
+            hx-target="#inspector-modal"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:bg-sky-500/20"
+          >
+            ✈ Telegram Report
+          </button>
+
+          <button
+            type="button"
+            onclick="document.getElementById('playground-modal').classList.remove('hidden');"
+            class="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-300 transition hover:bg-cyan-500/20"
+          >
+            {} Playground
+          </button>
+
+          <button
+            hx-post="/demo/trigger?scenario=shopify"
+            hx-target="#events-panel"
+            hx-swap="innerHTML"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm shadow-indigo-500/25 transition hover:bg-indigo-500"
+          >
+            + Shopify Order
+          </button>
+        </div>
+      </header>
+
+      <!-- Auto-refreshing Dashboard Content -->
+      <main id="events-panel" class="flex-1 p-6">
+        {% include "partials/events_table.html" %}
+      </main>
+    </div>
+  </div>
+
+  <!-- Event Inspector Modal Container -->
+  <div id="inspector-modal"></div>
+
+  <!-- Interactive Webhook Playground Modal -->
+  <div
+    id="playground-modal"
+    class="fixed inset-0 z-50 hidden flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+    onclick="if(event.target === this) this.classList.add('hidden');"
+  >
+    <div class="w-full max-w-2xl rounded-2xl border border-slate-800 bg-[#0b1120] shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+        <div>
+          <h3 class="text-base font-bold text-white">Interactive Webhook Playground</h3>
+          <p class="text-xs text-slate-400">Edit any JSON payload and fire it live into the sync queue</p>
+        </div>
+        <button
+          type="button"
+          onclick="document.getElementById('playground-modal').classList.add('hidden');"
+          class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700"
+        >
+          ✕ Close
+        </button>
+      </div>
+
+      <form
+        hx-post="/demo/playground"
+        hx-target="#events-panel"
+        hx-swap="innerHTML"
+        hx-on::after-request="if(event.detail.successful) document.getElementById('playground-modal').classList.add('hidden');"
+        class="space-y-4 p-6"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-slate-400">Presets:</span>
+            <button
+              type="button"
+              onclick="document.getElementById('pg-json').value = JSON.stringify({source:'shopify',event_id:'ord-' + Math.floor(1000+Math.random()*9000),data:{customer_name:'Sophia Chen',email:'sophia@nordic.co',amount:'189.00',currency:'USD',status:'paid'}}, null, 2)"
+              class="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-emerald-300 hover:bg-slate-700"
+            >
+              Shopify Order
+            </button>
+            <button
+              type="button"
+              onclick="document.getElementById('pg-json').value = JSON.stringify({source:'stripe',event_id:'evt_' + Math.random().toString(36).slice(2,8),data:{customer_name:'Daniel Ortiz',email:'daniel@fintech.io',amount:'450.00',currency:'USD',status:'succeeded'}}, null, 2)"
+              class="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-indigo-300 hover:bg-slate-700"
+            >
+              Stripe Payment
+            </button>
+            <button
+              type="button"
+              onclick="document.getElementById('pg-json').value = JSON.stringify({source:'woocommerce',event_id:'wc-' + Math.floor(1000+Math.random()*9000),data:{customer_name:'Emma Watson',email:'emma@craftshop.uk',amount:'74.50',currency:'USD',status:'processing'}}, null, 2)"
+              class="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-purple-300 hover:bg-slate-700"
+            >
+              WooCommerce
+            </button>
+          </div>
+
+          <label class="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+            <input type="checkbox" name="sign_hmac" value="true" checked class="rounded border-slate-700 bg-slate-900 text-indigo-500" />
+            <span>Sign with HMAC-SHA256</span>
+          </label>
+        </div>
+
+        <textarea
+          id="pg-json"
+          name="payload_json"
+          rows="10"
+          class="w-full rounded-xl border border-slate-800 bg-slate-950 p-4 font-mono text-xs text-cyan-200 focus:border-indigo-500 focus:outline-none"
+        >{
+  "source": "shopify",
+  "event_id": "ord-custom-771",
+  "data": {
+    "customer_name": "Sophia Chen",
+    "email": "sophia@nordic.co",
+    "amount": "189.00",
+    "currency": "USD",
+    "status": "paid"
+  }
+}</textarea>
+
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            onclick="document.getElementById('playground-modal').classList.add('hidden');"
+            class="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-300 hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            class="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-indigo-500"
+          >
+            Send Webhook →
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+</body>
+</html>

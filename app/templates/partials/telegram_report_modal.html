@@ -1,0 +1,42 @@
+<div
+  class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+  onclick="if(event.target === this) document.getElementById('inspector-modal').innerHTML = '';"
+>
+  <div class="w-full max-w-lg rounded-2xl border border-slate-800 bg-[#0b1120] shadow-2xl">
+    <div class="flex items-center justify-between border-b border-slate-800 px-6 py-4">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-7 w-7 items-center justify-center rounded-full bg-sky-500 text-xs font-bold text-white">✈</div>
+        <div>
+          <h3 class="text-sm font-bold text-white">{{ modal_title | default("Telegram Ops Digest Report") }}</h3>
+          <p class="text-[11px] text-slate-400">
+            {% if is_dry_run %}
+              Dry-Run Preview · Set TELEGRAM_BOT_TOKEN &amp; TELEGRAM_CHAT_ID in .env to send live
+            {% elif succeeded %}
+              Sent live to Telegram chat ✓
+            {% else %}
+              Delivery failed: {{ error_message }}
+            {% endif %}
+          </p>
+        </div>
+      </div>
+      <button
+        onclick="document.getElementById('inspector-modal').innerHTML = '';"
+        class="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700"
+      >
+        ✕ Close
+      </button>
+    </div>
+
+    <div class="p-6">
+      <div class="rounded-xl border border-slate-800 bg-[#0e1621] p-4">
+        <div class="rounded-2xl rounded-tl-sm bg-[#182533] px-4 py-3 shadow">
+          <div class="whitespace-pre-wrap font-sans text-xs leading-relaxed text-slate-100">{{ report_html | safe }}</div>
+          <div class="mt-2 flex items-center justify-end gap-1 text-[10px] text-sky-400">
+            <span>just now</span>
+            <span>✓✓</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
